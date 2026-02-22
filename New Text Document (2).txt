@@ -1,0 +1,267 @@
+-- Brainrot Scanner → Multi-Webhook + New GUI + Mutation & Trait Detection
+local HttpService = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
+
+local SCAN_DELAY = 5
+local sent = {}
+
+-- ===== SETTINGS =====
+local MIN_MONEY = 1e6 -- 1M minimum required
+local PlaceID = game.PlaceId
+local JobId = game.JobId
+local mentionRole = "@here" -- optional ping
+
+-- ===== WEBHOOKS =====
+local WEBHOOKS = {
+    Low   = {Url="https://discord.com/api/webhooks/1474824443720237190/8KD9c5z9szOIt53RvQY9growcDNiIfhll57FdayFGT3T01TAOut8inM5F4Rk5rzz9iNq", Color=0x00FF00},
+    High  = {Url="https://discord.com/api/webhooks/1474848027750437026/hqCAs8-Oi38RmnybnU4ONyXF1xVfaaiwTSAEuKbU2o4V6ftHmvVpzLzt2LOm43dpIz8n", Color=0xFFFF00},
+    Ultra = {Url="https://discord.com/api/webhooks/1474824391580848271/u3bAENmjpkyE61JGcGSrkdskVQo8q2ORkrWT_T9x3CFlz_tqZHNsqVHbirkMRm-UOxZq", Color=0xFF4500},
+    OG    = {Url="https://discord.com/api/webhooks/1474824341324562518/1A3JoeRRpZCT_gKY3JfcJ3JZHRr2cOfUfBP_fbVZkcRFOBWj3QNxxIkkaDUcSqaFr6r4", Color=0x1E90FF},
+}
+
+-- ===== SECRET + OG DATA =====
+local BrainrotData_SecretAndOG = {
+    ["Graipuss Medussi"] = {rarity="Secret", money="$1M/s"},
+    ["Perrito Burrito"] = {rarity="Secret", money="$1M/s"},
+    ["1x1x1x1"] = {rarity="Secret", money="$1.1M/s"},
+    ["Please my Present"] = {rarity="Secret", money="$1.3M/s"},
+    ["67"] = {rarity="Secret", money="$7.5M/s"},
+    ["Cuadramat and Pakrahmatmamat"] = {rarity="Secret", money="$1.4M/s"},
+    ["Tung Tung Tung Sahur"] = {rarity="Secret", money="$1.5M/s"},
+    ["Los Jobcitos"] = {rarity="Secret", money="$1.5M/s"},
+    ["Los Spooky Combinasionas"] = {rarity="Secret", money="$20M/s"},
+    ["Los Planitos"] = {rarity="Secret", money="$17.5M/s"},
+    ["Los Candies"] = {rarity="Secret", money="$23M/s"},
+    ["Nooo My Hotspot"] = {rarity="Secret", money="$1.5M/s"},
+    ["La Spooky Grande"] = {rarity="Secret", money="$24.5M/s"},
+    ["Chicleteira Bicicleteira"] = {rarity="Secret", money="$3.5M/s"},
+    ["Noo my examine"] = {rarity="Secret", money="$1.7M/s"},
+    ["La Sahur Combinasion"] = {rarity="Secret", money="$2M/s"},
+    ["Nuclearo Dinossauro"] = {rarity="Secret", money="$15M/s"},
+    ["La Taco Combinasion"] = {rarity="Secret", money="$35M/s"},
+    ["Las Sis"] = {rarity="Secret", money="$17.5M/s"},
+    ["Telemorte"] = {rarity="Secret", money="$14M/s"},
+    ["Tuff Toucan"] = {rarity="Secret", money="$26M/s"},
+    ["Mieteteira Bicicleteira"] = {rarity="Secret", money="$26M/s"},
+    ["Pirulitoita Bicicleteira"] = {rarity="Secret", money="$2.5M/s"},
+    ["Pot Pumpkin"] = {rarity="Secret", money="$3M/s"},
+    ["Pot Hotspot"] = {rarity="Secret", money="$2.5M/s"},
+    ["Burrito Bandito"] = {rarity="Secret", money="$4M/s"},
+    ["La Grande Combinasion"] = {rarity="Secret", money="$10M/s"},
+    ["Guest 666"] = {rarity="Secret", money="$6.6M/s"},
+    ["Mariachi Corazoni"] = {rarity="Secret", money="$12.5M/s"},
+    ["Chipso and Queso"] = {rarity="Secret", money="$25M/s"},
+    ["Chillin Chili"] = {rarity="Secret", money="$25M/s"},
+    ["Chill Puppy"] = {rarity="Secret", money="$4M/s"},
+    ["Tralaledon"] = {rarity="Secret", money="$27.5M/s"},
+    ["Esok Sekolah"] = {rarity="Secret", money="$30M/s"},
+    ["Tictac Sahur"] = {rarity="Secret", money="$37.5M/s"},
+    ["Ketchuru And Musturu"] = {rarity="Secret", money="$42.5M/s"},
+    ["Garama and Madundung"] = {rarity="Secret", money="$50M/s"},
+    ["Spaghetti Tualetti"] = {rarity="Secret", money="$60M/s"},
+    ["Hokka Horloge"] = {rarity="Secret", money="$75M/s"},   
+    ["Cerberus"] = {rarity="Secret", money="$175M/s"},
+    ["Fragrama and Chocrama"] = {rarity="Secret", money="$100M/s"},
+    ["La Secret Combinasion"] = {rarity="Secret", money="$125M/s"},
+    ["Burguro And Fryuro"] = {rarity="Secret", money="$150M/s"},
+    ["Capitano Moby"] = {rarity="Secret", money="$160M/s"},
+    ["Headless Horseman"] = {rarity="Secret", money="$200M/s"},
+    ["Dragon Cannelloni"] = {rarity="Secret", money="$250M/s"},
+    ["Dragon Gingerini"] = {rarity="Secret", money="$300M/s"},
+    ["Hydra Dragon Cannelloni"] = {rarity="Secret", money="$350M/s"},
+    -- OG
+    ["Skibidi Toilet"] = {rarity="OG", money="$400M/s"},
+    ["Meowl"] = {rarity="OG", money="$450M/s"},
+    ["Strawberry Elephant"] = {rarity="OG", money="$550M/s"},
+}
+
+-- ===== MUTATION MULTIPLIERS =====
+local MutationMultipliers = {
+    ["Default"] = 1,
+    ["Gold"] = 1.25,
+    ["Diamond"] = 1.5,
+    ["Rainbow"] = 10,
+    ["Bloodrot"] = 2,
+    ["Candy"] = 4,
+    ["Lava"] = 6,
+    ["Galaxy"] = 7,
+    ["Yin Yang"] = 7.5,
+    ["Radioactive"] = 8.5,
+    ["Cursed"] = 9,
+    ["Divine"] = 10
+}
+
+-- ===== TRAIT MULTIPLIERS =====
+local TraitMultipliers = {
+    ["Strawberry"] = 8,
+    ["Meowl"] = 7,
+    ["Lightning"] = 6, ["Fireworks"] = 6, ["Nyan"] = 6, ["Jack O’ Lantern Pet"] = 6,
+    ["Reindeer Pet"] = 6, ["Paint"] = 6, ["Fire"] = 6,
+    ["Indonesian"] = 5, ["Sombrero"] = 5, ["Rap Concert"] = 5,
+    ["Tung Tung Attack"] = 5, ["Glitched"] = 5, ["Crab"] = 5,
+    ["Tie"] = 4.75,
+    ["RIP Tombstone"] = 4.5, ["Matteo Hat"] = 4.5, ["Witching Hour"] = 4.5,
+    ["10B"] = 4, ["Explosive"] = 4, ["Galactic"] = 4, ["Extinct"] = 4, ["Bubblegum"] = 4,
+    ["Spider"] = 3.5, ["Comet-struck"] = 3.5,
+    ["Snowy"] = 3, ["Taco"] = 3, ["UFO"] = 3,
+    ["Rain"] = 2.5, ["Sleepy"] = 0.5
+}
+
+-- ===== HELPERS =====
+local function extractBrainrotName(fullPath)
+    return fullPath:match("Workspace%.Plots%.[^%.]+%.(.+)%.RootPart") or fullPath
+end
+
+local function parseMoney(moneyStr)
+    if not moneyStr then return 0 end
+    local numberPart, unit = moneyStr:match("%$([%d%.]+)(%a*)")
+    local num = tonumber(numberPart) or 0
+    if unit == "K" then return num*1e3 end
+    if unit == "M" then return num*1e6 end
+    if unit == "B" then return num*1e9 end
+    return num
+end
+
+local function formatMoney(num)
+    if num >= 1e9 then return string.format("$%.1fB/s", num/1e9)
+    elseif num >= 1e6 then return string.format("$%.1fM/s", num/1e6)
+    elseif num >= 1e3 then return string.format("$%.1fK/s", num/1e3)
+    else return "$"..tostring(num).."/s" end
+end
+
+local function selectWebhook(money, rarity)
+    if rarity=="OG" or money>=350e6 then return WEBHOOKS.OG
+    elseif money>=275e6 then return WEBHOOKS.Ultra
+    elseif money<=100e6 then return WEBHOOKS.High
+    else return WEBHOOKS.Low end
+end
+
+-- ===== MUTATION DETECTION =====
+local function getMutation(model)
+    if not model then return "Default" end
+    for mut,_ in pairs(MutationMultipliers) do
+        if model:GetAttribute(mut) then return mut end
+    end
+    for _,v in ipairs(model:GetDescendants()) do
+        if v:IsA("StringValue") or v:IsA("IntValue") then
+            for mut,_ in pairs(MutationMultipliers) do
+                if string.find(string.lower(tostring(v.Value)),string.lower(mut)) then return mut end
+            end
+        end
+    end
+    for mut,_ in pairs(MutationMultipliers) do
+        if string.find(string.lower(model.Name),string.lower(mut)) then return mut end
+    end
+    return "Default"
+end
+
+-- ===== TRAIT DETECTION FIXED =====
+local function getTraits(model)
+    if not model then return {"None"}, {1} end
+    local traits = {}
+    local multipliers = {}
+
+    for _, v in ipairs(model:GetDescendants()) do
+        if v:IsA("StringValue") and v.Name:match("_Trait$") then
+            local traitName = v.Value
+            if TraitMultipliers[traitName] then
+                table.insert(traits, traitName)
+                table.insert(multipliers, TraitMultipliers[traitName])
+            end
+        end
+    end
+
+    if #traits == 0 then
+        return {"None"}, {1}
+    end
+
+    return traits, multipliers
+end
+
+local function getPlotOwner(plot)
+    if not plot then return "Unknown" end
+    local ownerVal = plot:FindFirstChild("Owner") or plot:FindFirstChild("Player") or plot:FindFirstChild("User")
+    if ownerVal then return tostring(ownerVal.Value) end
+    local attr = plot:GetAttribute("Owner")
+    if attr then return tostring(attr) end
+    return "Unknown"
+end
+
+local function calculateFinalMoney(baseMoneyStr, mutation, traitMult)
+    local base = parseMoney(baseMoneyStr)
+    local mutMult = MutationMultipliers[mutation] or 1
+    return base*mutMult*traitMult, mutMult
+end
+
+-- ===== WEBHOOK =====
+local function sendWebhook(brainrotName, rarity, baseMoney, mutation, mutMult, traitStr, traitMult, finalMoney, ownerName)
+    local webhook = selectWebhook(finalMoney, rarity)
+    if not webhook or not webhook.Url then return end
+    local maxP = Players.MaxPlayers or 12
+    local embed = {
+        title = "Light's Finder BETA",
+        color = webhook.Color,
+        fields = {
+            {name="👤 Owner", value=ownerName, inline=true},
+            {name="🏷️ Name", value=brainrotName, inline=true},
+            {name="⭐ Rarity", value=rarity, inline=true},
+            {name="💰 Base", value=baseMoney, inline=true},
+            {name="🧬 Mutation", value=mutation.." ("..mutMult.."x)", inline=true},
+            {name="🔥 Trait(s)", value=traitStr.." ("..traitMult.."x)", inline=true},
+            {name="🚀 Final Income", value=formatMoney(finalMoney), inline=false},
+            {name="👥 Players", value=tostring(#Players:GetPlayers()).."/"..tostring(maxP), inline=true},
+            {name="🔗 Join Link", value="[Click to Join](https://chillihub1.github.io/chillihub-joiner/?placeId="..PlaceID.."&gameInstanceId="..JobId..")", inline=false},
+            {name="📱 Job ID (Mobile)", value=JobId, inline=false},
+            {name="💻 Join Script (PC)", value="```lua\ngame:GetService(\"TeleportService\"):TeleportToPlaceInstance("..PlaceID..",\""..JobId.."\",game.Players.LocalPlayer)\n```", inline=false}
+        },
+        footer={text="Made by randomkite_s."},
+        timestamp=os.date("!%Y-%m-%dT%H:%M:%SZ")
+    }
+    local body = HttpService:JSONEncode({content=mentionRole, embeds={embed}})
+    pcall(function()
+        if syn and syn.request then
+            syn.request({Url=webhook.Url, Method="POST", Headers={["Content-Type"]="application/json"}, Body=body})
+        elseif http_request then
+            http_request({Url=webhook.Url, Method="POST", Headers={["Content-Type"]="application/json"}, Body=body})
+        elseif request then
+            request({Url=webhook.Url, Method="POST", Headers={["Content-Type"]="application/json"}, Body=body})
+        end
+    end)
+end
+
+-- ===== SCAN =====
+local function scan()
+    local plots = Workspace:FindFirstChild("Plots")
+    if not plots then return end
+    for _,plot in ipairs(plots:GetChildren()) do
+        for _,obj in ipairs(plot:GetDescendants()) do
+            if string.find(string.lower(obj.Name),"brainrot") then
+                local model = obj.Parent
+                if model and not sent[model] then
+                    sent[model] = true
+                    local brainrotName = extractBrainrotName(obj:GetFullName())
+                    local data = BrainrotData_SecretAndOG[brainrotName]
+                    if data then
+                        local mutation = getMutation(model)
+                        local traits, traitMults = getTraits(model)
+                        local traitStr = table.concat(traits, ", ")
+                        local totalTraitMult = 1
+                        for _, m in ipairs(traitMults) do totalTraitMult = totalTraitMult * m end
+                        local ownerName = getPlotOwner(plot)
+                        local finalMoney, mutMult = calculateFinalMoney(data.money, mutation, totalTraitMult)
+                        if finalMoney >= MIN_MONEY then
+                            sendWebhook(brainrotName, data.rarity, data.money, mutation, mutMult, traitStr, totalTraitMult, finalMoney, ownerName)
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- ===== LOOP =====
+while true do
+    scan()
+    task.wait(SCAN_DELAY)
+end
